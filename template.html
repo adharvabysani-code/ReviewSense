@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ReviewSense</title>
+<meta name="description" content="ReviewSense is an AI tool that labels customer reviews by sentiment and topic, and puts urgent problems first.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+[hidden]{display:none!important}
+/* Layout concept: a triage desk. Intro + live analyzer first, then dashboard, a priority-sorted queue, and the evidence (how it works, test results). */
+:root{
+  --bg:#F2F5F8; --surface:#FFFFFF; --surface2:#F7F9FB; --ink:#111B26; --muted:#556371; --line:#D6DDE4;
+  --accent:#1D4ED8; --accent-ink:#FFFFFF;
+  --pos:#17744A; --pos-bg:#E3F4EA; --pos-bar:#2E9E6B;
+  --neu:#7F5200; --neu-bg:#FBF0D6; --neu-bar:#D99A1E;
+  --neg:#B5271E; --neg-bg:#FCE7E5; --neg-bar:#D8433A;
+  --font:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0E151C; --surface:#16202A; --surface2:#1B2732; --ink:#E7EDF2; --muted:#98A7B4; --line:#2B3946;
+  --accent:#7FA0FF; --accent-ink:#0E151C;
+  --pos:#5CCB93; --pos-bg:#16352A; --pos-bar:#3DAF7C;
+  --neu:#EDB351; --neu-bg:#3A2E14; --neu-bar:#D9A03A;
+  --neg:#FF8A80; --neg-bg:#3F1D1B; --neg-bar:#E5584E; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0E151C; --surface:#16202A; --surface2:#1B2732; --ink:#E7EDF2; --muted:#98A7B4; --line:#2B3946;
+  --accent:#7FA0FF; --accent-ink:#0E151C;
+  --pos:#5CCB93; --pos-bg:#16352A; --pos-bar:#3DAF7C;
+  --neu:#EDB351; --neu-bg:#3A2E14; --neu-bar:#D9A03A;
+  --neg:#FF8A80; --neg-bg:#3F1D1B; --neg-bar:#E5584E; color-scheme:dark}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+body{background:var(--bg);color:var(--ink);font:15px/1.55 var(--font);margin:0}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:30;background:var(--surface)}
+h1,h2,h3{line-height:1.15;margin:0;text-wrap:balance;font-weight:600;letter-spacing:-.01em}
+h1{font-size:clamp(1.9rem,4.4vw,2.9rem)} h2{font-size:1.5rem} h3{font-size:1.05rem}
+p{margin:0}
+.wrap{max-width:1120px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.mono{font-family:var(--mono)}
+.eyebrow{font:500 .72rem/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+button{font:inherit;color:inherit;cursor:pointer}
+/* header */
+.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;background:var(--surface);border-bottom:1px solid var(--line)}
+.top .wrap{display:flex;align-items:center;gap:20px;min-height:56px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:1.05rem;white-space:nowrap}
+.top nav{display:flex;gap:4px;overflow-x:auto;margin-left:auto;scrollbar-width:none}
+.top nav a{color:var(--muted);text-decoration:none;padding:8px 10px;border-radius:6px;font-size:.9rem;white-space:nowrap}
+.top nav a:hover{color:var(--ink);background:var(--surface2)}
+/* sections */
+section{padding-block:48px}
+.sec-head{display:flex;flex-direction:column;gap:8px;margin-bottom:24px;max-width:70ch}
+.sec-head p{color:var(--muted)}
+.hero{display:grid;grid-template-columns:1fr 1.05fr;gap:40px;align-items:start;padding-top:40px}
+.hero-copy{display:flex;flex-direction:column;gap:18px;min-width:0}
+.hero-copy .lead{font-size:1.1rem;color:var(--muted);max-width:52ch}
+.problem{border-top:1px solid var(--line);padding-top:14px;display:flex;flex-direction:column;gap:10px;margin:0;padding-left:0;list-style:none}
+.problem li{display:grid;grid-template-columns:auto 1fr;gap:10px}
+.problem b{font-weight:600}
+.dot{width:8px;height:8px;border-radius:50%;margin-top:.5em;background:var(--neg-bar)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:20px;min-width:0}
+.card h3{margin-bottom:4px}
+.hint{color:var(--muted);font-size:.88rem}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+.chip{border:1px solid var(--line);background:var(--surface2);border-radius:999px;padding:4px 11px;font-size:.82rem}
+.chip:hover{border-color:var(--accent)}
+textarea{width:100%;min-height:92px;resize:vertical;font:inherit;color:var(--ink);background:var(--surface2);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+textarea:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.btn{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:8px 14px;font-weight:500}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.small{padding:4px 10px;font-size:.82rem;font-weight:400}
+#result{margin-top:18px;border-top:1px solid var(--line);padding-top:16px;display:flex;flex-direction:column;gap:14px}
+.res-head{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.badge{display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:1.15rem;padding:6px 14px;border-radius:8px}
+.pos{background:var(--pos-bg);color:var(--pos)} .neg{background:var(--neg-bg);color:var(--neg)} .neu{background:var(--neu-bg);color:var(--neu)}
+.pill{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:2px 10px;font-size:.78rem;font-weight:500;white-space:nowrap}
+.pill.t{background:var(--surface2);border:1px solid var(--line);color:var(--ink)}
+.pill.urgent{background:var(--neg-bar);color:#fff;font-weight:600;letter-spacing:.03em;text-transform:uppercase;font-size:.72rem}
+.pill.high{background:var(--neg-bg);color:var(--neg);font-weight:600}
+.pill.medium{background:var(--neu-bg);color:var(--neu);font-weight:600}
+.pill.low{background:var(--surface2);color:var(--muted);border:1px solid var(--line)}
+.conf{color:var(--muted);font-size:.88rem}
+.probs{display:grid;grid-template-columns:auto 1fr auto;gap:6px 10px;align-items:center;font-size:.85rem}
+.track{height:8px;background:var(--surface2);border-radius:4px;overflow:hidden;border:1px solid var(--line)}
+.fill{height:100%}
+.fill.positive{background:var(--pos-bar)} .fill.negative{background:var(--neg-bar)} .fill.neutral{background:var(--neu-bar)}
+.tags{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.callout{border-left:3px solid var(--accent);background:var(--surface2);padding:10px 12px;border-radius:0 8px 8px 0;font-size:.92rem}
+.callout.warn{border-left-color:var(--neu-bar)}
+.fix{background:var(--surface2);border:1px solid var(--line);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:10px;margin-top:8px}
+.fix fieldset{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:6px 14px}
+.fix legend{font-size:.8rem;color:var(--muted);margin-bottom:4px;padding:0}
+.fix label{display:inline-flex;gap:6px;align-items:center;font-size:.9rem}
+/* dashboard */
+.insight{display:flex;flex-direction:column;gap:6px;margin-bottom:20px}
+.insight .big{font-size:clamp(1.4rem,3vw,2rem);font-weight:600;line-height:1.2;text-wrap:balance;max-width:30ch}
+.insight .big em{font-style:normal;color:var(--neg)}
+.grid2{display:grid;grid-template-columns:1fr 1.3fr;gap:16px}
+.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:16px}
+.kpi{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.kpi b{font:600 1.7rem/1.1 var(--font);font-variant-numeric:tabular-nums}
+.kpi span{color:var(--muted);font-size:.85rem}
+.stack{display:flex;height:34px;border-radius:6px;overflow:hidden;margin:14px 0 10px;border:1px solid var(--line)}
+.stack i{display:flex;align-items:center;justify-content:center;font:500 .8rem var(--mono);color:#fff;font-style:normal;min-width:0}
+.stack .p{background:var(--pos-bar)} .stack .u{background:var(--neu-bar);color:#201400} .stack .n{background:var(--neg-bar)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:.85rem;color:var(--muted)}
+.legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;background:var(--c)}
+.tb{display:grid;grid-template-columns:130px 1fr 40px;gap:10px;align-items:center;margin-top:10px;font-size:.88rem}
+.tb .stack{margin:0;height:22px}
+.tb .stack i{font-size:.72rem}
+.num{font-variant-numeric:tabular-nums;text-align:right;color:var(--muted);font-family:var(--mono);font-size:.8rem}
+/* queue */
+.toolbar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-bottom:14px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--surface)}
+.seg button{border:0;background:transparent;padding:7px 12px;font-size:.88rem;border-right:1px solid var(--line)}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);font-weight:500}
+select{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:7px 10px}
+.list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.row{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;border-left-width:4px}
+.row.p-urgent{border-left-color:var(--neg-bar)} .row.p-high{border-left-color:var(--neg-bar);border-left-style:solid} .row.p-medium{border-left-color:var(--neu-bar)}
+.row.p-low,.row.p-none{border-left-color:var(--line)}
+.row-top{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.row .time{margin-left:auto;color:var(--muted);font:400 .78rem var(--mono)}
+.row .txt{overflow-wrap:anywhere}
+.row .act{color:var(--muted);font-size:.87rem}
+.row-foot{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.flag{font-size:.78rem;color:var(--neu);background:var(--neu-bg);border-radius:6px;padding:2px 8px}
+details.batch{margin-top:18px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 16px}
+details.batch summary{cursor:pointer;font-weight:500}
+.status{color:var(--muted);font-size:.88rem;min-height:1.3em}
+/* how + tests */
+.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;list-style:none;padding:0;margin:0 0 24px;counter-reset:s}
+.steps li{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px;counter-increment:s;display:flex;flex-direction:column;gap:6px;min-width:0}
+.steps li::before{content:counter(s);font:500 .75rem var(--mono);color:var(--accent)}
+.steps b{font-weight:600}
+.steps p{color:var(--muted);font-size:.88rem}
+.tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:.88rem}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;background:var(--surface2);white-space:nowrap}
+tr:last-child td{border-bottom:0}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;font-family:var(--mono)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}
+.errs{margin-top:12px;font-size:.88rem}
+.errs summary{cursor:pointer;font-weight:500}
+.errs li{margin:6px 0;color:var(--muted)}
+.team{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;list-style:none;margin:0;padding:0}
+.member{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px;display:flex;gap:12px;align-items:center;min-width:0}
+.avatar{flex:none;width:42px;height:42px;border-radius:50%;background:var(--surface2);border:1px solid var(--line);display:grid;place-items:center;font:500 .85rem var(--mono);color:var(--accent)}
+.member b{display:block;font-weight:600;overflow-wrap:anywhere}
+.member .role{color:var(--muted);font-size:.86rem}
+footer{border-top:1px solid var(--line);padding-block:28px;color:var(--muted);font-size:.85rem;background:var(--surface)}
+@media (max-width:860px){
+  .hero{grid-template-columns:1fr;gap:28px} .grid2{grid-template-columns:1fr} .steps{grid-template-columns:1fr 1fr}
+  .brand span.sub{display:none}
+}
+@media (max-width:520px){
+  .kpis{grid-template-columns:1fr} .steps{grid-template-columns:1fr} .tb{grid-template-columns:100px 1fr 32px}
+  section{padding-block:36px} .card{padding:16px}
+  .probs{grid-template-columns:72px 1fr 40px}
+}
+</style>
+</head>
+<body>
+
+<header class="top"><div class="wrap">
+  <a class="brand" href="#analyze" style="color:inherit;text-decoration:none">
+    <svg width="26" height="26" viewBox="0 0 26 26" role="img" aria-label="ReviewSense logo"><rect width="26" height="26" rx="6" fill="var(--ink)"/><rect x="5" y="6" width="16" height="3.4" rx="1.7" fill="var(--neg-bar)"/><rect x="5" y="11.3" width="11" height="3.4" rx="1.7" fill="var(--neu-bar)"/><rect x="5" y="16.6" width="14" height="3.4" rx="1.7" fill="var(--pos-bar)"/></svg>
+    ReviewSense
+  </a>
+  <nav aria-label="Sections"><a href="#analyze">Analyze</a><a href="#dashboard">Dashboard</a><a href="#queue">Review queue</a><a href="#how">How it works</a><a href="#tests">Test results</a><a href="#team">Team</a></nav>
+</div></header>
+
+<main>
+<div class="wrap">
+<section class="hero" id="analyze">
+  <div class="hero-copy">
+    <p class="eyebrow">AI project · Product review sentiment analyzer</p>
+    <h1>Find the one angry review among a thousand happy ones.</h1>
+    <p class="lead">Online sellers get more reviews than they can read. ReviewSense reads each one, labels the feeling and the topic, and puts urgent problems at the top of the queue.</p>
+    <ul class="problem">
+      <li><span class="dot"></span><span><b>Problem.</b> A faulty batch or a late courier hides under hundreds of happy reviews.</span></li>
+      <li><span class="dot"></span><span><b>Cost.</b> Slow replies hurt the shop's reputation and raise refund and support costs.</span></li>
+      <li><span class="dot"></span><span><b>Fix.</b> Classify every review instantly, so the owner reads the 10 that matter, not the 1,000.</span></li>
+    </ul>
+  </div>
+
+  <div class="card" id="analyzer">
+    <h3>Analyze a review</h3>
+    <p class="hint">Pick an example or paste any customer review. The model runs in your browser.</p>
+    <div class="chips" id="chips"></div>
+    <label for="reviewInput" class="hint" style="display:block;margin-bottom:6px">Customer review</label>
+    <textarea id="reviewInput" placeholder="Paste a customer review here…"></textarea>
+    <div class="btns"><button class="btn primary" id="analyzeBtn" type="button">Analyze review</button><button class="btn" id="clearBtn" type="button">Clear</button></div>
+    <div id="result" aria-live="polite"></div>
+  </div>
+</section>
+</div>
+
+<div class="wrap">
+<section id="dashboard">
+  <div class="sec-head">
+    <p class="eyebrow">Dashboard</p>
+    <h2>What the last 100 reviews are telling you</h2>
+    <p>Sample data written for this demo. Reviews you add above or in the queue are included.</p>
+  </div>
+  <div id="dash"></div>
+</section>
+
+<section id="queue">
+  <div class="sec-head">
+    <p class="eyebrow">Review queue</p>
+    <h2>Read the urgent ones first</h2>
+    <p>Negative reviews about safety or defects come first. If the AI gets a label wrong, fix it. The model learns from the correction.</p>
+  </div>
+  <div class="toolbar">
+    <div class="seg" id="sentSeg" role="group" aria-label="Filter by sentiment"></div>
+    <label class="hint" for="topicSel">Topic</label>
+    <select id="topicSel"></select>
+    <span class="hint" id="corrInfo" style="margin-left:auto"></span>
+  </div>
+  <ul class="list" id="rows"></ul>
+  <div class="btns"><button class="btn" id="moreBtn" type="button">Show more</button></div>
+  <details class="batch">
+    <summary>Add many reviews at once</summary>
+    <p class="hint" style="margin:8px 0">Paste one review per line, or choose a .txt or .csv file with one review per line.</p>
+    <label for="batchInput" class="hint">Reviews</label>
+    <textarea id="batchInput" placeholder="One review per line"></textarea>
+    <div class="btns"><button class="btn primary" id="batchBtn" type="button">Analyze all</button>
+      <input type="file" id="batchFile" accept=".txt,.csv,text/plain" aria-label="Choose a review file"></div>
+    <p class="status" id="batchStatus"></p>
+  </details>
+</section>
+
+<section id="how">
+  <div class="sec-head">
+    <p class="eyebrow">How it works</p>
+    <h2>From raw review to a decision</h2>
+  </div>
+  <ol class="steps">
+    <li><b>Clean the text</b><p>Lowercase, drop filler words, keep negations ("not good" stays negative), read emojis and slang like "pls" and "gud".</p></li>
+    <li><b>Classify</b><p>A Naive Bayes model scores sentiment. Five small models decide which topics a review mentions. A review can have several topics.</p></li>
+    <li><b>Prioritize</b><p>Negative and about safety is Urgent. Negative about quality, shipping or service is High. Everything else ranks lower.</p></li>
+    <li><b>Suggest an action</b><p>Each result maps to a next step, such as alerting support, contacting the courier or using a review in marketing.</p></li>
+  </ol>
+  <div class="tablewrap"><table>
+    <thead><tr><th>AI output</th><th>Action for the business</th></tr></thead>
+    <tbody>
+      <tr><td><span class="pill neg">😡 Negative</span> <span class="pill t">Product Quality</span></td><td>Support apologizes and offers a refund or replacement. The product team checks for a defect.</td></tr>
+      <tr><td><span class="pill neg">😡 Negative</span> <span class="pill t">Defect / Safety</span></td><td>Escalate the same day. Pause the batch and contact the customer.</td></tr>
+      <tr><td><span class="pill pos">😊 Positive</span> <span class="pill t">Shipping</span></td><td>Marketing uses it as proof of fast delivery in the next campaign.</td></tr>
+      <tr><td><span class="pill neu">😐 Neutral</span> <span class="pill t">Price</span></td><td>Pricing team compares the product with competitors.</td></tr>
+    </tbody></table></div>
+  <p class="hint" style="margin-top:12px;max-width:70ch">A person stays in control. Every result has a "wrong?" button. A correction is added to the training data right away and is remembered in this browser.</p>
+</section>
+
+<section id="tests">
+  <div class="sec-head">
+    <p class="eyebrow">Test results</p>
+    <h2>How well does it work?</h2>
+    <p id="testIntro"></p>
+  </div>
+  <div id="testOut"></div>
+</section>
+
+<section id="team">
+  <div class="sec-head">
+    <p class="eyebrow">Team</p>
+    <h2>Who built ReviewSense</h2>
+    <p>AI project, Option 8: Product Review Sentiment Analyzer.</p>
+  </div>
+  <ul class="team"><li class="member"><span class="avatar" aria-hidden="true">BA</span><div><b>Bysani Adharva</b><span class="role">Project Leader & Tester</span></div></li><li class="member"><span class="avatar" aria-hidden="true">TV</span><div><b>Thammishetti Vignesh</b><span class="role">Information Researcher</span></div></li><li class="member"><span class="avatar" aria-hidden="true">KT</span><div><b>Kalikota Shiva Teja</b><span class="role">Data Expert</span></div></li><li class="member"><span class="avatar" aria-hidden="true">GL</span><div><b>Gandham Santi Sri Laasya</b><span class="role">Prototype Builder / Coder</span></div></li><li class="member"><span class="avatar" aria-hidden="true">BS</span><div><b>B. Shashikala</b><span class="role">Designer</span></div></li></ul>
+</section>
+</div>
+</main>
+<footer><div class="wrap">AI Project, Option 8: Product Review Sentiment Analyzer. The model is plain JavaScript and runs in your browser. No review text is sent anywhere. Training reviews are synthetic, so real store data will score lower until the model is retrained on it.</div></footer>
+
+<script>
+/*MODEL*/
+</script>
+<script>
+const DATA = /*DATA*/;
+</script>
+<script>
+(function(){
+"use strict";
+var RS = ReviewSense, TL = RS.TOPIC_LABEL;
+var LABEL = {positive:"Positive",negative:"Negative",neutral:"Neutral"}, EMO = {positive:"😊",negative:"😡",neutral:"😐"};
+var CLS = {positive:"pos",negative:"neg",neutral:"neu"};
+var model, items = [], nextId = 5000, filter = {sent:"all",topic:"all"}, shown = 12, openFix = null, current = null, corrections = [];
+var SAMPLES = [
+ ["Late delivery","Ordered 10 days ago and it still hasn't shipped. Nobody answers my emails."],
+ ["Safety problem","The charger got really hot and started smelling like burning plastic. Dangerous!"],
+ ["Happy customer","Fast delivery, product exactly like the photos. Will order again."],
+ ["Mixed review","Good quality but delivery was very slow."],
+ ["Sarcasm","The product was SO good, it only broke after one day!"],
+ ["Price complaint","Overpriced junk. I can get the same thing for half the price elsewhere."]
+];
+function $(id){return document.getElementById(id);}
+function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+function pct(x){return Math.round(x*100)+"%";}
+function ago(h){return h<1?"just now":h<24?h+"h ago":Math.round(h/24)+"d ago";}
+try{corrections = JSON.parse(localStorage.getItem("rs_corrections")||"[]");}catch(e){corrections=[];}
+function saveCorr(){try{localStorage.setItem("rs_corrections",JSON.stringify(corrections));}catch(e){}}
+function buildModel(){
+  model = RS.createModel(DATA.train.concat(DATA.sarcTrain),{sarcasmRule:true});
+  corrections.forEach(function(c){RS.correct(model,c.text,c.sentiment,c.topics);});
+}
+function analyzeAll(){items.forEach(function(it){it.res = RS.predict(model,it.text);});}
+var PRANK = {Urgent:0,High:1,Medium:2,Low:3,None:4};
+
+/* ---------- analyzer ---------- */
+function topicPills(res){return res.topics.length? res.topics.map(function(t){return '<span class="pill t">'+esc(t.label)+'</span>';}).join(""):'<span class="pill t">General</span>';}
+function prioPill(p){return p==="None"?"":'<span class="pill '+p.toLowerCase()+'">'+p+(p==="Urgent"?"":" priority")+'</span>';}
+function fixForm(id,text,res){
+  var h='<div class="fix"><fieldset><legend>Correct sentiment</legend>';
+  RS.SENTS.forEach(function(s){h+='<label><input type="radio" name="fs-'+id+'" value="'+s+'"'+(res.sentiment===s?" checked":"")+'> '+EMO[s]+" "+LABEL[s]+'</label>';});
+  h+='</fieldset><fieldset><legend>Topics</legend>';
+  RS.TOPICS.forEach(function(t){h+='<label><input type="checkbox" class="ft-'+id+'" value="'+t+'"'+(res.topicKeys.indexOf(t)>=0?" checked":"")+'> '+esc(TL[t])+'</label>';});
+  h+='</fieldset><div class="btns" style="margin:0"><button class="btn primary small" type="button" data-action="save-fix" data-id="'+id+'">Save correction</button><button class="btn small" type="button" data-action="close-fix" data-id="'+id+'">Cancel</button></div></div>';
+  return h;
+}
+function renderResult(){
+  var box=$("result");
+  if(!current){box.innerHTML="";box.hidden=true;return;}
+  box.hidden=false;
+  var r=current.res, h='<div class="res-head"><span class="badge '+CLS[r.sentiment]+'">'+EMO[r.sentiment]+" "+LABEL[r.sentiment]+'</span>';
+  h+='<span class="conf">'+(r.overridden?"Set by your correction":pct(r.confidence)+" confident")+'</span>'+prioPill(r.priority)+'</div>';
+  h+='<div class="probs">';
+  RS.SENTS.forEach(function(s){h+='<span>'+LABEL[s]+'</span><div class="track"><div class="fill '+s+'" style="width:'+Math.round(r.probs[s]*100)+'%"></div></div><span class="num">'+pct(r.probs[s])+'</span>';});
+  h+='</div><div class="tags"><span class="hint">Topics</span>'+topicPills(r)+'</div>';
+  h+='<div class="callout"><b>Suggested action.</b> '+esc(r.action)+'</div>';
+  if(r.sarcasm)h+='<div class="callout warn"><b>Possible sarcasm.</b> Praise words sit next to a failure, so this was marked Negative. Please check it.</div>';
+  else if(r.lowConfidence)h+='<div class="callout warn"><b>Low confidence.</b> The model is unsure. A person should read this one.</div>';
+  var inQ=items.some(function(it){return it.text===current.text;});
+  h+='<div class="btns" style="margin:0"><button class="btn small" type="button" data-action="add"'+(inQ?" disabled":"")+'>'+(inQ?"In the dashboard":"Add to dashboard")+'</button><button class="btn small" type="button" data-action="open-fix" data-id="a">The AI got this wrong</button></div>';
+  if(openFix==="a")h+=fixForm("a",current.text,r);
+  box.innerHTML=h;
+}
+function analyzeCurrent(){
+  var t=$("reviewInput").value.trim(); if(!t){current=null;renderResult();return;}
+  current={text:t,res:RS.predict(model,t)}; openFix=null; renderResult();
+}
+
+/* ---------- dashboard ---------- */
+function stackHTML(p,u,n,label){
+  var tot=p+u+n||1; function seg(c,v){return v?'<i class="'+c+'" style="width:'+(v/tot*100)+'%">'+(v/tot>.1?v:"")+'</i>':"";}
+  return '<div class="stack" role="img" aria-label="'+esc(label)+'">'+seg("p",p)+seg("u",u)+seg("n",n)+'</div>';
+}
+function renderDash(){
+  var c={positive:0,negative:0,neutral:0}, byT={}, negT={}, urgent=0, i, N=items.length;
+  RS.TOPICS.forEach(function(t){byT[t]={positive:0,negative:0,neutral:0,n:0};negT[t]=0;});
+  items.forEach(function(it){var r=it.res;c[r.sentiment]++;if(r.priority==="Urgent")urgent++;
+    r.topicKeys.forEach(function(t){byT[t][r.sentiment]++;byT[t].n++;if(r.sentiment==="negative")negT[t]++;});});
+  var top=RS.TOPICS.slice().sort(function(a,b){return negT[b]-negT[a];})[0], negN=c.negative||1;
+  var h='<div class="insight"><span class="eyebrow">Biggest problem right now</span>';
+  h+= c.negative&&negT[top]? '<p class="big"><em>'+pct(negT[top]/negN)+'</em> of negative reviews mention '+esc(TL[top])+'.</p><p class="hint">'+negT[top]+' of '+c.negative+' negative reviews. Start there.</p>' : '<p class="big">No negative reviews yet.</p>';
+  h+='</div><div class="kpis"><div class="kpi"><b>'+N+'</b><span>reviews analyzed</span></div><div class="kpi"><b>'+pct(c.negative/(N||1))+'</b><span>are negative ('+c.negative+')</span></div><div class="kpi"><b style="color:var(--neg)">'+urgent+'</b><span>urgent: negative and about safety</span></div></div>';
+  h+='<div class="grid2"><div class="card"><h3>Sentiment split</h3>'+stackHTML(c.positive,c.neutral,c.negative,"Positive "+c.positive+", neutral "+c.neutral+", negative "+c.negative)
+   +'<div class="legend"><span style="--c:var(--pos-bar)">😊 Positive '+c.positive+'</span><span style="--c:var(--neu-bar)">😐 Neutral '+c.neutral+'</span><span style="--c:var(--neg-bar)">😡 Negative '+c.negative+'</span></div></div>';
+  h+='<div class="card"><h3>Sentiment by topic</h3><p class="hint">A review with two topics counts in both.</p>';
+  RS.TOPICS.slice().sort(function(a,b){return negT[b]-negT[a]||byT[b].n-byT[a].n;}).forEach(function(t){var b=byT[t];
+    h+='<div class="tb"><span>'+esc(TL[t])+'</span>'+stackHTML(b.positive,b.neutral,b.negative,TL[t]+": "+b.positive+" positive, "+b.neutral+" neutral, "+b.negative+" negative")+'<span class="num">'+b.n+'</span></div>';});
+  h+='</div></div>';
+  $("dash").innerHTML=h;
+}
+
+/* ---------- queue ---------- */
+function renderControls(){
+  var segs=[["all","All"],["negative","😡 Negative"],["neutral","😐 Neutral"],["positive","😊 Positive"]];
+  $("sentSeg").innerHTML=segs.map(function(s){return '<button type="button" data-action="seg" data-v="'+s[0]+'" aria-pressed="'+(filter.sent===s[0])+'">'+s[1]+'</button>';}).join("");
+  $("topicSel").innerHTML='<option value="all">All topics</option>'+RS.TOPICS.map(function(t){return '<option value="'+t+'"'+(filter.topic===t?" selected":"")+'>'+esc(TL[t])+'</option>';}).join("");
+  $("corrInfo").innerHTML=corrections.length?(corrections.length+' correction'+(corrections.length>1?"s":"")+' learned · <button class="btn small" type="button" data-action="reset">Reset</button>'):"No corrections yet";
+}
+function renderRows(){
+  var list=items.filter(function(it){return (filter.sent==="all"||it.res.sentiment===filter.sent)&&(filter.topic==="all"||it.res.topicKeys.indexOf(filter.topic)>=0);});
+  list.sort(function(a,b){return PRANK[a.res.priority]-PRANK[b.res.priority]||a.hoursAgo-b.hoursAgo;});
+  var vis=list.slice(0,shown), h="";
+  vis.forEach(function(it){var r=it.res;
+    h+='<li class="row p-'+r.priority.toLowerCase()+'"><div class="row-top">'+prioPill(r.priority)+'<span class="pill '+CLS[r.sentiment]+'">'+EMO[r.sentiment]+" "+LABEL[r.sentiment]+'</span>'+topicPills(r)+'<span class="time">#'+it.id+' · '+ago(it.hoursAgo)+'</span></div>'
+     +'<p class="txt">'+esc(it.text)+'</p><p class="act">Next step: '+esc(r.action)+'</p><div class="row-foot">'
+     +(r.sarcasm?'<span class="flag">Possible sarcasm</span>':r.lowConfidence?'<span class="flag">Low confidence</span>':"")+(r.overridden?'<span class="flag" style="color:var(--pos);background:var(--pos-bg)">Corrected by you</span>':"")
+     +'<button class="btn small" type="button" data-action="open-fix" data-id="'+it.id+'">Wrong label?</button></div>'+(String(openFix)===String(it.id)?fixForm(it.id,it.text,r):"")+'</li>';});
+  $("rows").innerHTML=h||'<li class="hint">No reviews match these filters.</li>';
+  $("moreBtn").hidden = list.length<=shown;
+  $("moreBtn").textContent="Show more ("+(list.length-shown)+" left)";
+}
+function renderAll(){renderControls();renderDash();renderRows();renderResult();}
+
+/* ---------- actions ---------- */
+function readFix(id){
+  var s=document.querySelector('input[name="fs-'+id+'"]:checked'), t=[].slice.call(document.querySelectorAll(".ft-"+id+":checked")).map(function(x){return x.value;});
+  return {sentiment:s?s.value:"neutral",topics:t};
+}
+function textFor(id){if(id==="a")return current&&current.text; var it=items.filter(function(x){return String(x.id)===String(id);})[0]; return it&&it.text;}
+function addReview(text,hours){items.unshift({id:nextId++,text:text,hoursAgo:hours||0,res:RS.predict(model,text)});}
+document.addEventListener("click",function(e){
+  var b=e.target.closest("[data-action]"); if(!b)return; var a=b.dataset.action, id=b.dataset.id;
+  if(a==="seg"){filter.sent=b.dataset.v;shown=12;renderControls();renderRows();}
+  else if(a==="open-fix"){openFix=id;renderRows();renderResult();}
+  else if(a==="close-fix"){openFix=null;renderRows();renderResult();}
+  else if(a==="save-fix"){var f=readFix(id),text=textFor(id); if(!text)return;
+    RS.correct(model,text,f.sentiment,f.topics); corrections.push({text:text,sentiment:f.sentiment,topics:f.topics}); saveCorr();
+    openFix=null; analyzeAll(); if(current)current.res=RS.predict(model,current.text); renderAll();}
+  else if(a==="add"){if(current){addReview(current.text,0);renderAll();}}
+  else if(a==="reset"){corrections=[];saveCorr();buildModel();analyzeAll();if(current)current.res=RS.predict(model,current.text);renderAll();}
+});
+$("topicSel").addEventListener("change",function(e){filter.topic=e.target.value;shown=12;renderRows();});
+$("moreBtn").addEventListener("click",function(){shown+=12;renderRows();});
+$("analyzeBtn").addEventListener("click",analyzeCurrent);
+$("clearBtn").addEventListener("click",function(){$("reviewInput").value="";current=null;renderResult();$("reviewInput").focus();});
+$("reviewInput").addEventListener("keydown",function(e){if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();analyzeCurrent();}});
+$("chips").innerHTML=SAMPLES.map(function(s,i){return '<button class="chip" type="button" data-sample="'+i+'">'+esc(s[0])+'</button>';}).join("");
+$("chips").addEventListener("click",function(e){var b=e.target.closest("[data-sample]");if(!b)return;$("reviewInput").value=SAMPLES[+b.dataset.sample][1];analyzeCurrent();});
+function runBatch(text){
+  var lines=text.split(/\r?\n/).map(function(l){return l.trim().replace(/^"+|"+$/g,"");}).filter(function(l){return l.length>=3;});
+  if(lines.length&&/^(review|text|comment|reviews)s?$/i.test(lines[0]))lines.shift();
+  lines=lines.slice(0,500); lines.forEach(function(l){addReview(l,0);}); renderAll();
+  $("batchStatus").textContent=lines.length?("Added "+lines.length+" review"+(lines.length>1?"s":"")+". See the dashboard and queue."):"No reviews found. Put one review on each line.";
+}
+$("batchBtn").addEventListener("click",function(){runBatch($("batchInput").value);$("batchInput").value="";});
+$("batchFile").addEventListener("change",function(e){var f=e.target.files[0];if(!f)return;var rd=new FileReader();rd.onload=function(){runBatch(String(rd.result));};rd.readAsText(f);});
+
+/* ---------- test lab (runs the held-out test live) ---------- */
+function prf(tp,fp,fn){var p=tp+fp?tp/(tp+fp):0,r=tp+fn?tp/(tp+fn):0;return{p:p,r:r,f1:p+r?2*p*r/(p+r):0};}
+function evalSent(m,set){
+  var cm={},ok=0,wrong=[],per={},mf=0; RS.SENTS.forEach(function(a){cm[a]={};RS.SENTS.forEach(function(b){cm[a][b]=0;});});
+  set.forEach(function(x){var p=RS.predict(m,x.text);cm[x.sentiment][p.sentiment]++;if(p.sentiment===x.sentiment)ok++;else wrong.push({text:x.text,truth:x.sentiment,pred:p.sentiment});});
+  RS.SENTS.forEach(function(c){var fp=0,fn=0;RS.SENTS.forEach(function(o){if(o!==c){fp+=cm[o][c];fn+=cm[c][o];}});per[c]=prf(cm[c][c],fp,fn);mf+=per[c].f1/3;});
+  return{n:set.length,acc:ok/set.length,macroF1:mf,cm:cm,per:per,wrong:wrong};
+}
+function evalTopics(m,set){
+  var per={},TP=0,FP=0,FN=0,out={}; RS.TOPICS.forEach(function(t){per[t]={tp:0,fp:0,fn:0};});
+  set.forEach(function(x){var p=RS.predict(m,x.text).topicKeys; RS.TOPICS.forEach(function(t){var a=p.indexOf(t)>=0,b=x.topics.indexOf(t)>=0;if(a&&b){per[t].tp++;TP++;}else if(a){per[t].fp++;FP++;}else if(b){per[t].fn++;FN++;}});});
+  RS.TOPICS.forEach(function(t){out[t]=prf(per[t].tp,per[t].fp,per[t].fn);out[t].support=per[t].tp+per[t].fn;});
+  return{micro:prf(TP,FP,FN),per:out};
+}
+function renderTests(){
+  var base=RS.createModel(DATA.train,{sarcasmRule:false}), ref=RS.createModel(DATA.train.concat(DATA.sarcTrain),{sarcasmRule:true});
+  var B=evalSent(base,DATA.test), R=evalSent(ref,DATA.test), BT=evalTopics(base,DATA.test), RT=evalTopics(ref,DATA.test);
+  var BS=evalSent(base,DATA.sarcSeen), RSn=evalSent(ref,DATA.sarcSeen), BU=evalSent(base,DATA.sarcUnseen), RU=evalSent(ref,DATA.sarcUnseen);
+  $("testIntro").textContent="Trained on "+DATA.train.length+" synthetic labeled reviews. Tested on "+DATA.test.length+" separate reviews written by hand, 30 per sentiment. These numbers are computed in your browser right now.";
+  var h='<div class="stats"><div class="kpi"><b>'+pct(R.acc)+'</b><span>sentiment accuracy (refined model)</span></div><div class="kpi"><b>'+pct(R.macroF1)+'</b><span>sentiment macro F1</span></div><div class="kpi"><b>'+pct(RT.micro.f1)+'</b><span>topic F1 across 5 topics</span></div><div class="kpi"><b>'+pct(RU.acc)+'</b><span>sarcastic reviews caught (8 new ones)</span></div></div>';
+  h+='<div class="tablewrap"><table><thead><tr><th>Test</th><th class="n">First model</th><th class="n">After sarcasm fix</th></tr></thead><tbody>'
+   +'<tr><td>Sentiment accuracy, '+DATA.test.length+' reviews</td><td class="n">'+pct(B.acc)+'</td><td class="n">'+pct(R.acc)+'</td></tr>'
+   +'<tr><td>Topic F1 (micro average)</td><td class="n">'+pct(BT.micro.f1)+'</td><td class="n">'+pct(RT.micro.f1)+'</td></tr>'
+   +'<tr><td>Sarcastic reviews labeled Negative, set 1 ('+DATA.sarcSeen.length+')</td><td class="n">'+pct(BS.acc)+'</td><td class="n">'+pct(RSn.acc)+'</td></tr>'
+   +'<tr><td>Sarcastic reviews labeled Negative, set 2 ('+DATA.sarcUnseen.length+', written separately)</td><td class="n">'+pct(BU.acc)+'</td><td class="n">'+pct(RU.acc)+'</td></tr></tbody></table></div>';
+  h+='<div class="grid2" style="margin-top:16px"><div><h3 style="margin-bottom:8px">Where it gets confused (refined model)</h3><div class="tablewrap"><table><thead><tr><th>Real ↓ / Predicted →</th><th class="n">Pos</th><th class="n">Neg</th><th class="n">Neu</th></tr></thead><tbody>';
+  RS.SENTS.forEach(function(s){h+='<tr><td>'+EMO[s]+" "+LABEL[s]+'</td><td class="n">'+R.cm[s].positive+'</td><td class="n">'+R.cm[s].negative+'</td><td class="n">'+R.cm[s].neutral+'</td></tr>';});
+  h+='</tbody></table></div></div><div><h3 style="margin-bottom:8px">Precision and recall by topic</h3><div class="tablewrap"><table><thead><tr><th>Topic</th><th class="n">Precision</th><th class="n">Recall</th><th class="n">Reviews</th></tr></thead><tbody>';
+  RS.TOPICS.forEach(function(t){var x=RT.per[t];h+='<tr><td>'+esc(TL[t])+'</td><td class="n">'+pct(x.p)+'</td><td class="n">'+pct(x.r)+'</td><td class="n">'+x.support+'</td></tr>';});
+  h+='</tbody></table></div></div></div>';
+  h+='<details class="errs"><summary>Show the '+R.wrong.length+' reviews the refined model got wrong</summary><ul>'+R.wrong.map(function(w){return '<li>"'+esc(w.text)+'" Real: '+LABEL[w.truth]+'. Predicted: '+LABEL[w.pred]+'.</li>';}).join("")+'</ul></details>';
+  h+='<p class="hint" style="margin-top:12px;max-width:75ch">Read this honestly: the test set is small, so each review moves accuracy by about one point. The sarcasm training examples helped on sarcastic reviews but cost one point of overall accuracy, because the model mislabeled one plain positive review. The Defect / Safety topic has only 6 test reviews. It uses a hazard-word check on top of the model, which I added after the first test run showed false Urgent alerts, so its score is optimistic. A person should still check Urgent items.</p>';
+  $("testOut").innerHTML=h;
+}
+
+buildModel();
+items = DATA.feed.map(function(f){return {id:f.id,text:f.text,hoursAgo:f.hoursAgo,res:null};});
+analyzeAll();
+$("reviewInput").value=SAMPLES[0][1];
+current={text:SAMPLES[0][1],res:RS.predict(model,SAMPLES[0][1])};
+renderAll(); renderTests();
+})();
+</script>
+</body>
+</html>
